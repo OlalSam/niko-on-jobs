@@ -1,0 +1,57 @@
+### Recommendations to turn this into a solid reusable template
+
+- Security (tokens/cookies)
+  - Keep tokens in HttpOnly cookies (you do). Also consider refresh token rotation and reuse detection if your IdP supports it.  (OK)
+  - Avoid adding a fake `Authorization` header; rely purely on cookies to prevent confusion. 
+  - Add a CSRF strategy for state-changing endpoints (double-submit token or SameSite=strict + custom header).
+  - Consider verifying JWT server-side when you derive roles for UI (fast JWKS cache). If you keep it for UX only, at least guard parsing with strict checks (you added that).
+
+- Auth flow robustness
+  - Limit retries on non-idempotent methods; prefer retries only for GET/HEAD or require an idempotency key for POST.
+  - Handle 429 with exponential backoff + jitter and respect `Retry-After`.
+  - Add a circuit-breaker or cooldown after repeated failures to avoid hammering the IdP/API.
+  - Prefer not to refresh in middleware; redirect instead. Refreshing on the edge can be costly. Your current middleware refresh is convenient but can increase latency.
+
+- API client design
+  - Normalize errors with stable codes and user-safe messages. Map common cases (401, 403, 404, 422, 429, 5xx).
+  - Add request correlation: attach a `X-Request-Id`/`X-Correlation-Id` header and log it server-side.
+  - Use jittered backoff; current backoff is exponential but deterministic.
+  - Add a pluggable interceptor system (you have a dev logger). Keep prod logs minimal and guarded behind an env flag.
+
+- Data fetching and caching
+  - Integrate TanStack Query for caching, de-duping, retries, pagination, and background refresh. Use your `apiClient` as the fetcher.
+  - Validate responses with `zod` (or similar) at the API boundary to catch contract drift early.
+
+- RBAC ergonomics
+  - Centralize role names and mappings in one place (e.g., `lib/auth/roles.ts`) to avoid stringly-typed checks.
+  - Provide both `hasAnyRole` and `hasAllRoles` (you added). Also consider `hasScope` if you later use OAuth scopes.
+  - For SSR-gated pages, add a server component helper (or route handler) to read roles from cookies and return early.
+
+- Configuration hygiene
+  - Validate all env vars at startup with `zod` and provide meaningful errors.
+  - Document required envs in a `.env.example` and README.
+
+- Observability
+  - Add Sentry (or similar) for error reporting on both client and server.
+  - Emit lightweight metrics (e.g., request latency buckets, error rates) if you have an APM.
+
+- UX and resilience
+  - Show a global progress bar (e.g., `nprogress`) for route transitions and long requests.
+  - Provide standardized empty/loading/error UI states in shared components.
+  - Hide privileged UI by roles (you added) and fail closed: default to no access until roles load.
+
+- Content Security Policy
+  - Add a CSP and related security headers (`Referrer-Policy`, `X-Content-Type-Options`, `Strict-Transport-Security`) via Next middleware or headers config.
+
+- Testing
+  - Mock API with MSW for unit/integration tests.
+  - E2E with Playwright against a Keycloak test realm; include flows for expired tokens and refresh.
+
+- Accessibility and i18n
+  - Ensure interactive controls used in RBAC-gated UI are accessible (focus, labels, roles).
+  - If templating across apps, consider adding i18n scaffolding (next-intl or next-i18next).
+
+If you’d like, I can turn this into a starter template:
+- Extract `apiClient`, auth endpoints, RBAC utilities, and middleware into a `templates/next-auth-rbac` package.
+- Add TanStack Query integration and zod validation.
+- Include example pages showing SSR/CSR gating and an MSW test setup.
